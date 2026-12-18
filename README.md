@@ -1,153 +1,66 @@
-# LLM Chat Application Template
+# Fati-X Foto Hybrid AI Worker
 
-A simple, ready-to-deploy chat application template powered by Cloudflare Workers AI. This template provides a clean starting point for building AI chat applications with streaming responses.
+Cloudflare Worker backend for the Fati-X Foto Android AI Lab. It provides:
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/cloudflare/templates/tree/main/llm-chat-app-template)
+- `POST /api/chat` — template chat endpoint.
+- `GET /api/health` — non-sensitive service status.
+- `POST /api/photo` — authenticated photo analysis and editing.
 
-<!-- dash-content-start -->
+## Deploy
 
-## Demo
+The Worker requires the existing Workers AI binding named `AI` and static assets binding `ASSETS`.
 
-This template demonstrates how to build an AI-powered chat interface using Cloudflare Workers AI with streaming responses. It features:
-
-- Real-time streaming of AI responses using Server-Sent Events (SSE)
-- Easy customization of models and system prompts
-- Support for AI Gateway integration
-- Clean, responsive UI that works on mobile and desktop
-
-## Features
-
-- 💬 Simple and responsive chat interface
-- ⚡ Server-Sent Events (SSE) for streaming responses
-- 🧠 Powered by Cloudflare Workers AI LLMs
-- 🛠️ Built with TypeScript and Cloudflare Workers
-- 📱 Mobile-friendly design
-- 🔄 Maintains chat history on the client
-- 🔎 Built-in Observability logging
-<!-- dash-content-end -->
-
-## Getting Started
-
-### Prerequisites
-
-- [Node.js](https://nodejs.org/) (v18 or newer)
-- [Wrangler CLI](https://developers.cloudflare.com/workers/wrangler/install-and-update/)
-- A Cloudflare account with Workers AI access
-
-### Installation
-
-1. Clone this repository:
-
-   ```bash
-   git clone https://github.com/cloudflare/templates.git
-   cd templates/llm-chat-app
-   ```
-
-2. Install dependencies:
-
-   ```bash
-   npm install
-   ```
-
-3. Generate Worker type definitions:
-   ```bash
-   npm run cf-typegen
-   ```
-
-### Development
-
-Start a local development server:
+Set an app token as a Cloudflare Worker secret (do not commit it):
 
 ```bash
-npm run dev
+npx wrangler secret put API_TOKEN
 ```
 
-This will start a local server at http://localhost:8787.
+Paste a long random value when prompted. Enter the same value in Android **AI Lab → API SETTINGS → API Key / Bearer token**. For a production app distributed to other people, replace this shared test token with per-user authentication; any shared secret stored on a client can potentially be extracted.
 
-Note: Using Workers AI accesses your Cloudflare account even during local development, which will incur usage charges.
+## Photo API
 
-### Deployment
+Android sends JSON to `/api/photo`:
 
-Deploy to Cloudflare Workers:
-
-```bash
-npm run deploy
+```json
+{
+  "operation": "object_remove",
+  "prompt": "Hapus kursi merah di sebelah kiri",
+  "image": "BASE64_JPEG",
+  "image_mime_type": "image/jpeg"
+}
 ```
 
-### Monitor
+Supported operations:
 
-View real-time logs associated with any deployed Worker:
+| Operation | Model / behavior | Cost control |
+|---|---|---|
+| `analyze` | Qwen vision model returns text | Workers AI Neurons allocation |
+| `object_remove` | FLUX.2 Klein reference-image edit | Workers AI Neurons allocation |
+| `generative_fill` | FLUX.2 Klein reference-image edit | Workers AI Neurons allocation |
+| `portrait` | Conservative FLUX.2 Klein edit | Workers AI Neurons allocation |
+| `upscale` | Prompt-guided FLUX.2 Klein enhancement; not a dedicated super-resolution model | Workers AI Neurons allocation |
+| `background_replace` | FLUX.2 Klein reference-image edit | Workers AI Neurons allocation |
+| `restore` | Prompt-guided FLUX.2 Klein restoration | Workers AI Neurons allocation |
+| `generate` | FLUX.2 Klein text-to-image/reference edit | Workers AI Neurons allocation |
+| `background_remove` | Bria RMBG 3.0 transparent PNG cutout | About US$0.018/image; disabled by default and requires KV + explicit enable flag |
 
-```bash
-npm wrangler tail
-```
+Successful image operations return JSON with `image_base64` and `image_mime_type`. `analyze` returns `text`.
 
-## Project Structure
+## Paid background-removal guard
 
-```
-/
-├── public/             # Static assets
-│   ├── index.html      # Chat UI HTML
-│   └── chat.js         # Chat UI frontend script
-├── src/
-│   ├── index.ts        # Main Worker entry point
-│   └── types.ts        # TypeScript type definitions
-├── test/               # Test files
-├── wrangler.jsonc      # Cloudflare Worker configuration
-├── tsconfig.json       # TypeScript configuration
-└── README.md           # This documentation
-```
+Bria RMBG 3.0 is disabled unless all three are configured:
 
-## How It Works
+1. Create a KV namespace and bind it to this Worker as `AI_BUDGET`.
+2. Add a Worker variable `ENABLE_PAID_BACKGROUND_REMOVAL` with value `true`.
+3. Add a Worker variable `PAID_IMAGE_DAILY_LIMIT` with the maximum number of requests per UTC day (1–100).
 
-### Backend
+If any setting is missing, the endpoint refuses paid background-removal requests. KV counter is a conservative low-volume guard, not an atomic billing ledger; do not use it as a hard financial guarantee for a public/high-traffic service. For public distribution, add authenticated per-user quotas and a transactional budget service before enabling paid operations.
 
-The backend is built with Cloudflare Workers and uses the Workers AI platform to generate responses. The main components are:
+## Important limits
 
-1. **API Endpoint** (`/api/chat`): Accepts POST requests with chat messages and streams responses
-2. **Streaming**: Uses Server-Sent Events (SSE) for real-time streaming of AI responses
-3. **Workers AI Binding**: Connects to Cloudflare's AI service via the Workers AI binding
-
-### Frontend
-
-The frontend is a simple HTML/CSS/JavaScript application that:
-
-1. Presents a chat interface
-2. Sends user messages to the API
-3. Processes streaming responses in real-time
-4. Maintains chat history on the client side
-
-## Customization
-
-### Changing the Model
-
-To use a different AI model, update the `MODEL_ID` constant in `src/index.ts`. You can find available models in the [Cloudflare Workers AI documentation](https://developers.cloudflare.com/workers-ai/models/).
-
-### Using AI Gateway
-
-The template includes commented code for AI Gateway integration, which provides additional capabilities like rate limiting, caching, and analytics.
-
-To enable AI Gateway:
-
-1. [Create an AI Gateway](https://dash.cloudflare.com/?to=/:account/ai/ai-gateway) in your Cloudflare dashboard
-2. Uncomment the gateway configuration in `src/index.ts`
-3. Replace `YOUR_GATEWAY_ID` with your actual AI Gateway ID
-4. Configure other gateway options as needed:
-   - `skipCache`: Set to `true` to bypass gateway caching
-   - `cacheTtl`: Set the cache time-to-live in seconds
-
-Learn more about [AI Gateway](https://developers.cloudflare.com/ai-gateway/).
-
-### Modifying the System Prompt
-
-The default system prompt can be changed by updating the `SYSTEM_PROMPT` constant in `src/index.ts`.
-
-### Styling
-
-The UI styling is contained in the `<style>` section of `public/index.html`. You can modify the CSS variables at the top to quickly change the color scheme.
-
-## Resources
-
-- [Cloudflare Workers Documentation](https://developers.cloudflare.com/workers/)
-- [Cloudflare Workers AI Documentation](https://developers.cloudflare.com/workers-ai/)
-- [Workers AI Models](https://developers.cloudflare.com/workers-ai/models/)
+- The Android client prepares reference images with a maximum side of 500 px for FLUX.2 Klein, because the model's reference-image inputs must be smaller than 512×512. This is a preview-quality workflow, not full-resolution processing.
+- FLUX edits are generative and may alter details beyond the requested area. They are not pixel-precise masked inpainting.
+- Online operations transmit the selected photo to Cloudflare and its model provider. Review provider retention and terms before use.
+- Workers AI includes 10,000 Neurons/day at no charge. Usage above that requires Workers Paid and is billed according to model pricing. Some partner models have separate per-image prices.
+- The existing offline ML Kit cutout remains available and does not call this Worker.
